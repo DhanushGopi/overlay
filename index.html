@@ -1,0 +1,2193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Overlay Camera — Upload. Overlay. Preview. Capture.</title>
+  <style>
+    /* ==========================================================================
+       1. DESIGN TOKENS & RESET (Zero Third-Party Dependencies)
+       ========================================================================== */
+    :root {
+      --bg-app: #0b0d10;
+      --bg-surface: #14181f;
+      --bg-surface-elevated: #1c222c;
+      --bg-viewport: #07080a;
+      --border-subtle: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --text-primary: #f4f6f9;
+      --text-secondary: #9aa4b2;
+      --text-muted: #667085;
+      --accent-primary: #3b82f6;
+      --accent-primary-hover: #2563eb;
+      --accent-glow: rgba(59, 130, 246, 0.35);
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 18px;
+      --radius-full: 9999px;
+      --shadow-lg: 0 20px 45px rgba(0, 0, 0, 0.65);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+      --transition-med: 250ms cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      background-color: var(--bg-app);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    button, input {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      background: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* ==========================================================================
+       2. APP SHELL & HEADER
+       ========================================================================== */
+    .app-shell {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 12px 16px 20px;
+      gap: 14px;
+    }
+
+    .app-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 16px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: var(--radius-md);
+      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.4);
+      flex-shrink: 0;
+    }
+
+    .brand-icon svg {
+      width: 20px;
+      height: 20px;
+      color: #fff;
+    }
+
+    .brand-text h1 {
+      font-size: 1.1rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      line-height: 1.2;
+    }
+
+    .brand-text p {
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      letter-spacing: 0.02em;
+    }
+
+    .header-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .privacy-pill {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      background: rgba(255, 255, 255, 0.04);
+      padding: 5px 10px;
+      border-radius: var(--radius-full);
+      border: 1px solid var(--border-subtle);
+    }
+
+    @media (min-width: 768px) {
+      .privacy-pill {
+        display: inline-flex;
+      }
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: var(--radius-full);
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      transition: all var(--transition-fast);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--text-muted);
+    }
+
+    .status-badge[data-status="live"] {
+      color: #34d399;
+      border-color: rgba(16, 185, 129, 0.35);
+      background: rgba(16, 185, 129, 0.1);
+    }
+
+    .status-badge[data-status="live"] .status-dot {
+      background: var(--success);
+      box-shadow: 0 0 8px var(--success);
+      animation: pulseDot 1.8s infinite;
+    }
+
+    .status-badge[data-status="error"] {
+      color: #f87171;
+      border-color: rgba(239, 68, 68, 0.35);
+      background: rgba(239, 68, 68, 0.1);
+    }
+
+    .status-badge[data-status="error"] .status-dot {
+      background: var(--danger);
+    }
+
+    .status-badge[data-status="requesting"] {
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.35);
+      background: rgba(245, 158, 11, 0.1);
+    }
+
+    .status-badge[data-status="requesting"] .status-dot {
+      background: var(--warning);
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    /* ==========================================================================
+       3. MAIN WORKSPACE LAYOUT (Viewport + Studio Controls)
+       ========================================================================== */
+    .workspace {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+
+    @media (min-width: 960px) {
+      .workspace {
+        grid-template-columns: minmax(0, 1fr) 360px;
+        align-items: stretch;
+      }
+    }
+
+    /* ==========================================================================
+       4. CAMERA VIEWPORT & PNG OVERLAY STAGE
+       ========================================================================== */
+    .stage-wrapper {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .camera-viewport {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      max-height: 70dvh;
+      background-color: var(--bg-viewport);
+      /* Subtle studio checkerboard/grid pattern when camera is off */
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+      background-size: 28px 28px;
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--border-strong);
+      overflow: hidden;
+      box-shadow: var(--shadow-lg);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    @media (max-width: 640px) {
+      .camera-viewport {
+        aspect-ratio: 3 / 4;
+        max-height: 62dvh;
+      }
+    }
+
+    /* Live Camera Video Element */
+    .camera-video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      opacity: 0;
+      transition: opacity var(--transition-med);
+      pointer-events: none;
+    }
+
+    .camera-video.is-active {
+      opacity: 1;
+    }
+
+    .camera-video.is-mirrored {
+      transform: scaleX(-1);
+    }
+
+    /* Studio Safe-Frame Viewfinder Corners */
+    .viewfinder-guides {
+      position: absolute;
+      inset: 14px;
+      pointer-events: none;
+      z-index: 5;
+      opacity: 0.45;
+    }
+
+    .vf-corner {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-color: rgba(255, 255, 255, 0.6);
+      border-style: solid;
+    }
+    .vf-tl { top: 0; left: 0; border-width: 2px 0 0 2px; border-top-left-radius: 4px; }
+    .vf-tr { top: 0; right: 0; border-width: 2px 2px 0 0; border-top-right-radius: 4px; }
+    .vf-bl { bottom: 0; left: 0; border-width: 0 0 2px 2px; border-bottom-left-radius: 4px; }
+    .vf-br { bottom: 0; right: 0; border-width: 0 2px 2px 0; border-bottom-right-radius: 4px; }
+
+    /* Empty State / Camera Off Guide */
+    .viewport-empty-state {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      background: radial-gradient(circle at center, rgba(20, 24, 31, 0.45) 0%, rgba(7, 8, 10, 0.82) 100%);
+      transition: opacity var(--transition-med), visibility var(--transition-med);
+    }
+
+    .viewport-empty-state.is-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    /* Subtle dim when user loaded a PNG while camera is still off so they can preview/position it */
+    .viewport-empty-state.has-overlay-preview {
+      background: rgba(7, 8, 10, 0.25);
+      justify-content: flex-end;
+      padding-bottom: 20px;
+    }
+
+    .empty-card {
+      max-width: 340px;
+      background: rgba(20, 24, 31, 0.88);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .viewport-empty-state.has-overlay-preview .empty-card {
+      padding: 12px 16px;
+      max-width: 420px;
+      flex-direction: row;
+      text-align: left;
+      gap: 12px;
+    }
+
+    .empty-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: var(--radius-full);
+      background: rgba(59, 130, 246, 0.14);
+      color: var(--accent-primary);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .empty-icon svg {
+      width: 22px;
+      height: 22px;
+    }
+
+    .empty-card h2 {
+      font-size: 0.98rem;
+      font-weight: 600;
+    }
+
+    .empty-card p {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    /* PNG Overlay Layer (FR-03 & Section 7.5) */
+    .overlay-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none; /* Pass-through in Fixed Mode */
+      overflow: hidden;
+    }
+
+    .overlay-item {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transform: translate3d(0px, 0px, 0px) scale(1);
+      transform-origin: center center;
+      will-change: transform, opacity;
+      pointer-events: none; /* Fixed mode default */
+      touch-action: none;
+      border-radius: 4px;
+      transition: box-shadow var(--transition-fast);
+    }
+
+    .overlay-item.is-hidden {
+      display: none !important;
+    }
+
+    .overlay-item img {
+      display: block;
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    /* Editable Mode Visual Bounding Box & Corner Handles */
+    .overlay-item.is-editable {
+      pointer-events: auto;
+      cursor: grab;
+      outline: 2px dashed rgba(59, 130, 246, 0.9);
+      outline-offset: 4px;
+      background: rgba(59, 130, 246, 0.05);
+    }
+
+    .overlay-item.is-editable:active,
+    .overlay-item.is-dragging {
+      cursor: grabbing;
+      outline-color: #60a5fa;
+      background: rgba(59, 130, 246, 0.1);
+    }
+
+    .edit-handle {
+      display: none;
+      position: absolute;
+      width: 12px;
+      height: 12px;
+      background: #ffffff;
+      border: 2px solid var(--accent-primary);
+      border-radius: 50%;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    }
+
+    .overlay-item.is-editable .edit-handle {
+      display: block;
+    }
+
+    .handle-tl { top: -10px; left: -10px; }
+    .handle-tr { top: -10px; right: -10px; }
+    .handle-bl { bottom: -10px; left: -10px; }
+    .handle-br { bottom: -10px; right: -10px; }
+
+    .edit-badge {
+      display: none;
+      position: absolute;
+      top: -32px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--accent-primary);
+      color: #fff;
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: var(--radius-full);
+      white-space: nowrap;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.4);
+      pointer-events: none;
+    }
+
+    .overlay-item.is-editable .edit-badge {
+      display: block;
+    }
+
+    /* Shutter Flash Effect */
+    .shutter-flash {
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      background: #ffffff;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .shutter-flash.is-flashing {
+      animation: flashAnim 320ms ease-out forwards;
+    }
+
+    @keyframes flashAnim {
+      0% { opacity: 0.85; }
+      100% { opacity: 0; }
+    }
+
+    /* ==========================================================================
+       5. PRIMARY ACTION BAR (Camera & Capture Controls below Viewport)
+       ========================================================================== */
+    .primary-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 16px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      flex-wrap: wrap;
+    }
+
+    .camera-btn-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 9px 14px;
+      border-radius: var(--radius-md);
+      font-size: 0.85rem;
+      font-weight: 600;
+      transition: all var(--transition-fast);
+      border: 1px solid transparent;
+      min-height: 40px;
+    }
+
+    .btn svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+    }
+
+    .btn-primary {
+      background: var(--accent-primary);
+      color: #ffffff;
+      box-shadow: 0 4px 14px var(--accent-glow);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-primary-hover);
+      transform: translateY(-1px);
+    }
+
+    .btn-secondary {
+      background: var(--bg-surface-elevated);
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: #252d3a;
+    }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.14);
+      color: #f87171;
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.24);
+    }
+
+    /* Prominent Shutter Button */
+    .btn-capture {
+      background: #ffffff;
+      color: #0b0d10;
+      padding: 10px 20px;
+      border-radius: var(--radius-full);
+      font-weight: 700;
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.2), 0 8px 20px rgba(0, 0, 0, 0.5);
+    }
+
+    .btn-capture:hover:not(:disabled) {
+      background: #f1f5f9;
+      transform: scale(1.02);
+    }
+
+    .btn-capture:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    .shutter-ring {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 2.5px solid #0b0d10;
+      display: inline-block;
+    }
+
+    /* ==========================================================================
+       6. STUDIO SIDEBAR CONTROLS (PNG Upload, Mode Toggle, Sliders)
+       ========================================================================== */
+    .controls-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+    }
+
+    .control-section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .control-section:last-child {
+      padding-bottom: 0;
+      border-bottom: none;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .section-title {
+      font-size: 0.78rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
+    }
+
+    .upload-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .file-meta-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      background: var(--bg-surface-elevated);
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-subtle);
+      font-size: 0.78rem;
+    }
+
+    .file-name {
+      color: var(--text-primary);
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 170px;
+    }
+
+    .file-dims {
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      flex-shrink: 0;
+    }
+
+    /* Segmented Control for Fixed vs Editable Mode (Section 6.2) */
+    .segmented-control {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--bg-viewport);
+      padding: 4px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-subtle);
+      gap: 4px;
+    }
+
+    .segment-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      transition: all var(--transition-fast);
+    }
+
+    .segment-btn svg {
+      width: 15px;
+      height: 15px;
+    }
+
+    .segment-btn.is-active {
+      background: var(--bg-surface-elevated);
+      color: var(--text-primary);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--border-strong);
+    }
+
+    .mode-hint {
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+    }
+
+    /* Sliders */
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .slider-label-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.82rem;
+    }
+
+    .slider-label-row label {
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .slider-value {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--accent-primary);
+      font-weight: 600;
+      background: rgba(59, 130, 246, 0.12);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      background: var(--bg-viewport);
+      border-radius: var(--radius-full);
+      border: 1px solid var(--border-subtle);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--accent-primary);
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      cursor: pointer;
+      transition: transform var(--transition-fast);
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--accent-primary);
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      cursor: pointer;
+    }
+
+    .utility-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    /* ==========================================================================
+       7. TOAST NOTIFICATION BANNER
+       ========================================================================== */
+    .toast-container {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: min(92vw, 440px);
+      pointer-events: none;
+    }
+
+    .toast {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface-elevated);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      box-shadow: var(--shadow-lg);
+      font-size: 0.83rem;
+      pointer-events: auto;
+      animation: slideDown 220ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .toast[data-type="error"] {
+      border-color: rgba(239, 68, 68, 0.55);
+      background: #261417;
+    }
+
+    .toast[data-type="success"] {
+      border-color: rgba(16, 185, 129, 0.5);
+      background: #11241e;
+    }
+
+    .toast-msg {
+      flex: 1;
+    }
+
+    .toast-close {
+      color: var(--text-secondary);
+      font-size: 1rem;
+      line-height: 1;
+      padding: 2px 4px;
+    }
+
+    @keyframes slideDown {
+      from { opacity: 0; transform: translateY(-12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ==========================================================================
+       8. CAPTURE PREVIEW MODAL (FR-04)
+       ========================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      background: rgba(5, 7, 10, 0.85);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity var(--transition-med), visibility var(--transition-med);
+    }
+
+    .modal-backdrop.is-open {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 620px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transform: scale(0.96);
+      transition: transform var(--transition-med);
+    }
+
+    .modal-backdrop.is-open .modal-card {
+      transform: scale(1);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .modal-header h3 {
+      font-size: 1rem;
+      font-weight: 700;
+    }
+
+    .modal-resolution {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+    }
+
+    .modal-body {
+      padding: 16px;
+      background: var(--bg-viewport);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      max-height: 65dvh;
+      overflow: hidden;
+    }
+
+    .modal-body img {
+      max-width: 100%;
+      max-height: 60dvh;
+      width: auto;
+      height: auto;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-subtle);
+      object-fit: contain;
+    }
+
+    .modal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 14px 18px;
+      border-top: 1px solid var(--border-subtle);
+      flex-wrap: wrap;
+    }
+  </style>
+</head>
+<body>
+  <!-- Toast Container for Inline Errors & Feedback -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <div class="app-shell">
+    <!-- ======================================================================
+         HEADER
+         ====================================================================== -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/>
+            <circle cx="12" cy="13" r="3.5"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Overlay Camera</h1>
+          <p>Upload. Overlay. Preview. Capture.</p>
+        </div>
+      </div>
+
+      <div class="header-meta">
+        <span class="privacy-pill" title="100% Local Browser Processing — No Uploads to Any Server">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+          100% Local &amp; Private
+        </span>
+
+        <div id="cameraStatusBadge" class="status-badge" data-status="off" role="status">
+          <span class="status-dot"></span>
+          <span id="cameraStatusText">Camera Off</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ======================================================================
+         MAIN WORKSPACE
+         ====================================================================== -->
+    <main class="workspace">
+      <!-- Left / Top: Live Camera Viewport + Primary Camera Actions -->
+      <section class="stage-wrapper" aria-label="Camera Preview Stage">
+        <div id="cameraViewport" class="camera-viewport">
+          <!-- Live Video Feed -->
+          <video id="cameraVideo" class="camera-video" autoplay playsinline muted></video>
+
+          <!-- Viewfinder Corner Guides -->
+          <div class="viewfinder-guides" aria-hidden="true">
+            <span class="vf-corner vf-tl"></span>
+            <span class="vf-corner vf-tr"></span>
+            <span class="vf-corner vf-bl"></span>
+            <span class="vf-corner vf-br"></span>
+          </div>
+
+          <!-- Empty State Guide when Camera is Off -->
+          <div id="viewportEmptyState" class="viewport-empty-state">
+            <div class="empty-card">
+              <div class="empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                  <circle cx="12" cy="13" r="4"/>
+                </svg>
+              </div>
+              <div>
+                <h2 id="emptyStateTitle">Camera Preview Ready</h2>
+                <p id="emptyStateDesc">Start your camera for a live preview, or upload a transparent PNG first to position it on the studio grid.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Transparent PNG Overlay Layer -->
+          <div id="overlayLayer" class="overlay-layer">
+            <div id="overlayItem" class="overlay-item is-hidden" role="img" aria-label="PNG Overlay">
+              <span class="edit-badge">Drag to Reposition</span>
+              <span class="edit-handle handle-tl" aria-hidden="true"></span>
+              <span class="edit-handle handle-tr" aria-hidden="true"></span>
+              <span class="edit-handle handle-bl" aria-hidden="true"></span>
+              <span class="edit-handle handle-br" aria-hidden="true"></span>
+              <img id="overlayImage" alt="Uploaded transparent PNG overlay" />
+            </div>
+          </div>
+
+          <!-- Shutter Flash Effect -->
+          <div id="shutterFlash" class="shutter-flash" aria-hidden="true"></div>
+        </div>
+
+        <!-- Primary Camera & Capture Bar -->
+        <div class="primary-bar">
+          <div class="camera-btn-group">
+            <button type="button" id="btnStartCamera" class="btn btn-primary">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="23 7 16 12 23 17 23 7"/>
+                <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+              </svg>
+              <span>Start Camera</span>
+            </button>
+
+            <button type="button" id="btnStopCamera" class="btn btn-danger" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+              </svg>
+              <span>Stop</span>
+            </button>
+
+            <button type="button" id="btnSwitchCamera" class="btn btn-secondary" disabled title="Switch between front and rear camera">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 11A8.1 8.1 0 0 0 4.5 9M4 5v4h4"/>
+                <path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/>
+              </svg>
+              <span id="switchCameraLabel">Flip Camera</span>
+            </button>
+          </div>
+
+          <button type="button" id="btnCapture" class="btn btn-capture" disabled title="Capture photo composition">
+            <span class="shutter-ring" aria-hidden="true"></span>
+            <span>Capture</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Right / Bottom: Overlay Upload & Adjustment Studio Panel -->
+      <aside class="controls-panel" aria-label="Overlay Controls">
+        <!-- 1. PNG Upload Section (FR-01) -->
+        <div class="control-section">
+          <div class="section-header">
+            <span class="section-title">1. PNG Overlay Layer</span>
+          </div>
+
+          <input type="file" id="pngFileInput" accept="image/png,.png" class="sr-only" />
+
+          <div class="upload-grid">
+            <button type="button" id="btnUploadPng" class="btn btn-primary">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+              <span id="uploadBtnText">Upload PNG</span>
+            </button>
+
+            <button type="button" id="btnSamplePng" class="btn btn-secondary" title="Load a built-in transparent PNG to test right away">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+              </svg>
+              <span>Sample PNG</span>
+            </button>
+          </div>
+
+          <div id="fileMetaBar" class="file-meta-bar" style="display: none;">
+            <span id="fileNameDisplay" class="file-name">overlay.png</span>
+            <span id="fileDimsDisplay" class="file-dims">0 × 0</span>
+          </div>
+        </div>
+
+        <!-- 2. Interaction Mode (Section 6.2: Fixed vs Editable) -->
+        <div class="control-section">
+          <div class="section-header">
+            <span class="section-title">2. Interaction Mode</span>
+          </div>
+
+          <div class="segmented-control" role="group" aria-label="Overlay Interaction Mode">
+            <button type="button" id="btnModeFixed" class="segment-btn is-active" aria-pressed="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+              </svg>
+              <span>Fixed Mode</span>
+            </button>
+
+            <button type="button" id="btnModeEditable" class="segment-btn" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="5 9 2 12 5 15"/>
+                <polyline points="9 5 12 2 15 5"/>
+                <polyline points="15 19 12 22 9 19"/>
+                <polyline points="19 9 22 12 19 15"/>
+                <line x1="2" y1="12" x2="22" y2="12"/>
+                <line x1="12" y1="2" x2="12" y2="22"/>
+              </svg>
+              <span>Editable Mode</span>
+            </button>
+          </div>
+
+          <p id="modeHintText" class="mode-hint">
+            Fixed Mode: Overlay position is locked. Dragging is disabled.
+          </p>
+        </div>
+
+        <!-- 3. Size, Opacity & Visibility Adjustments (FR-03) -->
+        <div class="control-section">
+          <div class="section-header">
+            <span class="section-title">3. Overlay Adjustments</span>
+          </div>
+
+          <!-- Size Slider -->
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <label for="sizeSlider">Overlay Size</label>
+              <span id="sizeValue" class="slider-value">100%</span>
+            </div>
+            <input type="range" id="sizeSlider" min="10" max="200" value="100" step="1" disabled />
+          </div>
+
+          <!-- Opacity Slider -->
+          <div class="slider-group">
+            <div class="slider-label-row">
+              <label for="opacitySlider">Opacity</label>
+              <span id="opacityValue" class="slider-value">100%</span>
+            </div>
+            <input type="range" id="opacitySlider" min="0" max="100" value="100" step="1" disabled />
+          </div>
+
+          <!-- Visibility Toggle & Reset -->
+          <div class="utility-row">
+            <button type="button" id="btnToggleVisibility" class="btn btn-secondary" disabled>
+              <svg id="iconEye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                <circle cx="12" cy="12" r="3"/>
+              </svg>
+              <span id="visibilityLabel">Hide Overlay</span>
+            </button>
+
+            <button type="button" id="btnResetOverlay" class="btn btn-secondary" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+                <path d="M3 3v5h5"/>
+              </svg>
+              <span>Reset</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- ========================================================================
+       CAPTURE PREVIEW & DOWNLOAD MODAL (FR-04)
+       ======================================================================== -->
+  <div id="captureModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="captureModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="captureModalTitle">Captured Composition</h3>
+        <span id="captureResolution" class="modal-resolution">1280 × 720 PNG</span>
+      </div>
+      <div class="modal-body">
+        <img id="capturedPreviewImg" alt="Captured camera and PNG overlay composition" />
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btnCloseModal" class="btn btn-secondary">Retake / Close</button>
+        <button type="button" id="btnDownloadCapture" class="btn btn-primary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          <span>Download PNG</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       VANILLA JAVASCRIPT MODULES (PRD Section 12 Architecture)
+       - ToastNotifier
+       - CameraController (js/camera.js)
+       - OverlayController (js/overlay.js)
+       - CaptureController (js/capture.js)
+       - AppController (js/app.js)
+       ======================================================================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      /**
+       * Utility: Non-intrusive inline toast notifications (never uses alert())
+       */
+      class ToastNotifier {
+        constructor(containerEl) {
+          this.container = containerEl;
+        }
+
+        show(message, type = 'info', duration = 4200) {
+          const toast = document.createElement('div');
+          toast.className = 'toast';
+          toast.dataset.type = type;
+
+          const textSpan = document.createElement('span');
+          textSpan.className = 'toast-msg';
+          textSpan.textContent = message;
+
+          const closeBtn = document.createElement('button');
+          closeBtn.type = 'button';
+          closeBtn.className = 'toast-close';
+          closeBtn.setAttribute('aria-label', 'Dismiss notification');
+          closeBtn.textContent = '×';
+
+          const removeToast = () => {
+            if (toast.parentNode) {
+              toast.parentNode.removeChild(toast);
+            }
+          };
+
+          closeBtn.addEventListener('click', removeToast);
+          toast.appendChild(textSpan);
+          toast.appendChild(closeBtn);
+          this.container.appendChild(toast);
+
+          if (duration > 0) {
+            setTimeout(removeToast, duration);
+          }
+        }
+      }
+
+      /**
+       * Module: CameraController (Equivalent to js/camera.js)
+       * Handles MediaDevices API, permissions, front/rear camera switching,
+       * mirroring state, and track cleanup.
+       */
+      class CameraController {
+        constructor(videoEl, onStateChange, notifier) {
+          this.videoEl = videoEl;
+          this.onStateChange = onStateChange;
+          this.notifier = notifier;
+          this.stream = null;
+          this.facingMode = 'user'; // 'user' (front) or 'environment' (rear)
+          this.isRunning = false;
+        }
+
+        isSupported() {
+          return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+        }
+
+        async start(requestedFacingMode = this.facingMode) {
+          if (!this.isSupported()) {
+            this.onStateChange({ status: 'error', label: 'Unsupported Browser', isRunning: false });
+            this.notifier.show(
+              'Camera access is not supported in this browser or insecure context (HTTPS/localhost required).',
+              'error',
+              6000
+            );
+            return false;
+          }
+
+          // Stop any active tracks before acquiring a new stream
+          this.stopTracksOnly();
+          this.facingMode = requestedFacingMode;
+          this.onStateChange({ status: 'requesting', label: 'Requesting Access...', isRunning: false });
+
+          const constraints = {
+            audio: false,
+            video: {
+              facingMode: { ideal: this.facingMode },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 }
+            }
+          };
+
+          try {
+            const mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
+            this.stream = mediaStream;
+            this.videoEl.srcObject = mediaStream;
+
+            // Detect actual facingMode from active video track if reported by browser
+            const videoTrack = mediaStream.getVideoTracks()[0];
+            if (videoTrack && typeof videoTrack.getSettings === 'function') {
+              const settings = videoTrack.getSettings();
+              if (settings.facingMode === 'user' || settings.facingMode === 'environment') {
+                this.facingMode = settings.facingMode;
+              }
+            }
+
+            await this.videoEl.play();
+            this.isRunning = true;
+            this.applyMirroring();
+
+            const modeText = this.facingMode === 'user' ? 'Live (Front)' : 'Live (Rear)';
+            this.onStateChange({
+              status: 'live',
+              label: modeText,
+              isRunning: true,
+              facingMode: this.facingMode
+            });
+            return true;
+          } catch (err) {
+            this.isRunning = false;
+            this.stopTracksOnly();
+            this.handleCameraError(err);
+            return false;
+          }
+        }
+
+        async switchCamera() {
+          if (!this.isRunning) return;
+          const nextMode = this.facingMode === 'user' ? 'environment' : 'user';
+          const ok = await this.start(nextMode);
+          if (ok) {
+            this.notifier.show(
+              `Switched to ${this.facingMode === 'user' ? 'front' : 'rear'} camera.`,
+              'info',
+              2200
+            );
+          }
+        }
+
+        stop() {
+          this.stopTracksOnly();
+          this.isRunning = false;
+          this.videoEl.classList.remove('is-active', 'is-mirrored');
+          this.onStateChange({
+            status: 'off',
+            label: 'Camera Off',
+            isRunning: false,
+            facingMode: this.facingMode
+          });
+        }
+
+        stopTracksOnly() {
+          if (this.stream) {
+            this.stream.getTracks().forEach((track) => track.stop());
+            this.stream = null;
+          }
+          if (this.videoEl.srcObject) {
+            this.videoEl.srcObject = null;
+          }
+        }
+
+        applyMirroring() {
+          this.videoEl.classList.add('is-active');
+          // Mirror front-facing selfie camera naturally so movements feel intuitive
+          if (this.facingMode === 'user') {
+            this.videoEl.classList.add('is-mirrored');
+          } else {
+            this.videoEl.classList.remove('is-mirrored');
+          }
+        }
+
+        isMirrored() {
+          return this.isRunning && this.facingMode === 'user';
+        }
+
+        handleCameraError(err) {
+          let badgeText = 'Camera Error';
+          let userMessage = 'Unable to access the camera.';
+
+          if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+            badgeText = 'Permission Denied';
+            userMessage = 'Camera permission was denied. Please allow camera access in your browser site settings and try again.';
+          } else if (err && (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError')) {
+            badgeText = 'No Camera';
+            userMessage = 'No camera device was found on this system.';
+          } else if (err && (err.name === 'NotReadableError' || err.name === 'TrackStartError')) {
+            badgeText = 'Camera Busy';
+            userMessage = 'Camera is currently in use by another application.';
+          } else if (err && err.name === 'OverconstrainedError') {
+            badgeText = 'Camera Unavailable';
+            userMessage = 'Requested camera lens is unavailable on this device.';
+          }
+
+          this.onStateChange({ status: 'error', label: badgeText, isRunning: false });
+          this.notifier.show(userMessage, 'error', 6000);
+        }
+      }
+
+      /**
+       * Module: OverlayController (Equivalent to js/overlay.js)
+       * Manages PNG upload validation, ObjectURL lifecycle, Fixed vs Editable mode,
+       * Pointer Events drag-to-reposition, scale, opacity, visibility, and reset.
+       */
+      class OverlayController {
+        constructor(elements, onOverlayChange, notifier) {
+          this.viewportEl = elements.viewportEl;
+          this.overlayItemEl = elements.overlayItemEl;
+          this.overlayImgEl = elements.overlayImgEl;
+          this.onOverlayChange = onOverlayChange;
+          this.notifier = notifier;
+
+          this.hasImage = false;
+          this.objectUrl = null;
+          this.fileName = '';
+          this.naturalWidth = 0;
+          this.naturalHeight = 0;
+          this.baseDisplayWidth = 0;
+          this.baseDisplayHeight = 0;
+
+          // Transform & appearance state
+          this.mode = 'fixed'; // 'fixed' | 'editable'
+          this.offsetX = 0;
+          this.offsetY = 0;
+          this.scale = 1.0;
+          this.opacity = 1.0;
+          this.isVisible = true;
+
+          // Pointer dragging state
+          this.isDragging = false;
+          this.activePointerId = null;
+          this.dragStartClientX = 0;
+          this.dragStartClientY = 0;
+          this.dragStartOffsetX = 0;
+          this.dragStartOffsetY = 0;
+
+          this.bindPointerEvents();
+          this.bindResizeObserver();
+        }
+
+        validatePngFile(file) {
+          if (!file) return false;
+          const isPngMime = file.type === 'image/png';
+          const isPngExt = /\.png$/i.test(file.name || '');
+          if (!isPngMime && !isPngExt) {
+            this.notifier.show(
+              `Invalid file "${file.name}". Only transparent PNG (.png) files are supported.`,
+              'error',
+              5000
+            );
+            return false;
+          }
+          return true;
+        }
+
+        loadFromFile(file) {
+          if (!this.validatePngFile(file)) return;
+
+          // Release previous temporary ObjectURL to prevent memory leaks (FR-01)
+          this.revokeCurrentUrl();
+
+          const url = URL.createObjectURL(file);
+          this.objectUrl = url;
+          this.loadImageSource(url, file.name);
+        }
+
+        /**
+         * Generates a crisp built-in transparent PNG using an offscreen Canvas
+         * so users can immediately test the overlay tool with zero external assets.
+         */
+        loadSamplePng() {
+          this.revokeCurrentUrl();
+
+          const canvas = document.createElement('canvas');
+          canvas.width = 640;
+          canvas.height = 640;
+          const ctx = canvas.getContext('2d');
+
+          // Transparent background by default; draw stylish studio viewfinder frame + badge
+          ctx.clearRect(0, 0, 640, 640);
+
+          // Outer subtle border frame
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+          ctx.lineWidth = 8;
+          ctx.strokeRect(36, 36, 568, 568);
+
+          // Accent corner brackets
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 14;
+          const bracket = 58;
+          // Top-left
+          ctx.beginPath();
+          ctx.moveTo(36, 36 + bracket);
+          ctx.lineTo(36, 36);
+          ctx.lineTo(36 + bracket, 36);
+          ctx.stroke();
+          // Top-right
+          ctx.beginPath();
+          ctx.moveTo(604 - bracket, 36);
+          ctx.lineTo(604, 36);
+          ctx.lineTo(604, 36 + bracket);
+          ctx.stroke();
+          // Bottom-left
+          ctx.beginPath();
+          ctx.moveTo(36, 604 - bracket);
+          ctx.lineTo(36, 604);
+          ctx.lineTo(36 + bracket, 604);
+          ctx.stroke();
+          // Bottom-right
+          ctx.beginPath();
+          ctx.moveTo(604 - bracket, 604);
+          ctx.lineTo(604, 604);
+          ctx.lineTo(604, 604 - bracket);
+          ctx.stroke();
+
+          // Center crosshair
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(300, 320);
+          ctx.lineTo(340, 320);
+          ctx.moveTo(320, 300);
+          ctx.lineTo(320, 340);
+          ctx.stroke();
+
+          // Top Studio Pill Badge
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+          ctx.beginPath();
+          ctx.roundRect(175, 62, 290, 44, 22);
+          ctx.fill();
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+
+          ctx.fillStyle = '#f8fafc';
+          ctx.font = '700 18px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('OVERLAY STUDIO • SAMPLE', 320, 85);
+
+          // Bottom Tagline Pill
+          ctx.fillStyle = 'rgba(59, 130, 246, 0.9)';
+          ctx.beginPath();
+          ctx.roundRect(195, 534, 250, 40, 20);
+          ctx.fill();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '600 16px sans-serif';
+          ctx.fillText('Transparent PNG Layer', 320, 555);
+
+          canvas.toBlob((blob) => {
+            if (!blob) return;
+            const url = URL.createObjectURL(blob);
+            this.objectUrl = url;
+            this.loadImageSource(url, 'studio-frame-sample.png');
+          }, 'image/png');
+        }
+
+        loadImageSource(url, fileName) {
+          const img = this.overlayImgEl;
+          img.onload = () => {
+            this.hasImage = true;
+            this.fileName = fileName;
+            this.naturalWidth = img.naturalWidth || 1;
+            this.naturalHeight = img.naturalHeight || 1;
+
+            this.computeBaseDimensions();
+            this.reset();
+            this.isVisible = true;
+            this.applyStyles();
+
+            this.onOverlayChange({
+              hasImage: true,
+              fileName: this.fileName,
+              naturalWidth: this.naturalWidth,
+              naturalHeight: this.naturalHeight,
+              isVisible: this.isVisible,
+              mode: this.mode,
+              scale: this.scale,
+              opacity: this.opacity
+            });
+
+            this.notifier.show(`Loaded "${fileName}" (${this.naturalWidth}×${this.naturalHeight}).`, 'success', 2600);
+          };
+
+          img.onerror = () => {
+            this.revokeCurrentUrl();
+            this.notifier.show('Could not decode the selected PNG file. Please try another image.', 'error', 5000);
+          };
+
+          img.src = url;
+        }
+
+        revokeCurrentUrl() {
+          if (this.objectUrl) {
+            URL.revokeObjectURL(this.objectUrl);
+            this.objectUrl = null;
+          }
+        }
+
+        /**
+         * Fits the uploaded PNG cleanly within 65% of the viewport by default
+         * while strictly preserving its original aspect ratio (FR-03.2).
+         */
+        computeBaseDimensions() {
+          if (!this.hasImage) return;
+          const vpRect = this.viewportEl.getBoundingClientRect();
+          if (vpRect.width <= 0 || vpRect.height <= 0) return;
+
+          const maxDefaultW = vpRect.width * 0.65;
+          const maxDefaultH = vpRect.height * 0.65;
+          const aspect = this.naturalWidth / this.naturalHeight;
+
+          let w = maxDefaultW;
+          let h = w / aspect;
+
+          if (h > maxDefaultH) {
+            h = maxDefaultH;
+            w = h * aspect;
+          }
+
+          this.baseDisplayWidth = w;
+          this.baseDisplayHeight = h;
+          this.overlayItemEl.style.width = `${w}px`;
+          this.overlayItemEl.style.height = `${h}px`;
+        }
+
+        setMode(newMode) {
+          this.mode = newMode === 'editable' ? 'editable' : 'fixed';
+          if (this.mode === 'editable') {
+            this.overlayItemEl.classList.add('is-editable');
+          } else {
+            this.overlayItemEl.classList.remove('is-editable', 'is-dragging');
+            this.isDragging = false;
+          }
+          this.onOverlayChange({ mode: this.mode });
+        }
+
+        setScale(percent) {
+          this.scale = Math.max(0.1, Math.min(2.0, percent / 100));
+          this.applyStyles();
+        }
+
+        setOpacity(percent) {
+          this.opacity = Math.max(0, Math.min(1, percent / 100));
+          this.applyStyles();
+        }
+
+        toggleVisibility() {
+          if (!this.hasImage) return;
+          this.isVisible = !this.isVisible;
+          this.applyStyles();
+          this.onOverlayChange({ isVisible: this.isVisible });
+        }
+
+        reset() {
+          this.offsetX = 0;
+          this.offsetY = 0;
+          this.scale = 1.0;
+          this.opacity = 1.0;
+          this.applyStyles();
+          this.onOverlayChange({
+            scale: this.scale,
+            opacity: this.opacity
+          });
+        }
+
+        applyStyles() {
+          if (!this.hasImage || !this.isVisible) {
+            this.overlayItemEl.classList.add('is-hidden');
+          } else {
+            this.overlayItemEl.classList.remove('is-hidden');
+          }
+
+          this.overlayItemEl.style.transform = `translate3d(${this.offsetX}px, ${this.offsetY}px, 0px) scale(${this.scale})`;
+          this.overlayItemEl.style.opacity = String(this.opacity);
+        }
+
+        bindPointerEvents() {
+          this.overlayItemEl.addEventListener('pointerdown', (e) => {
+            if (this.mode !== 'editable' || !this.hasImage || !this.isVisible) return;
+            // Only primary mouse button or touch/pen
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+            e.preventDefault();
+            this.isDragging = true;
+            this.activePointerId = e.pointerId;
+            this.dragStartClientX = e.clientX;
+            this.dragStartClientY = e.clientY;
+            this.dragStartOffsetX = this.offsetX;
+            this.dragStartOffsetY = this.offsetY;
+
+            this.overlayItemEl.classList.add('is-dragging');
+            try {
+              this.overlayItemEl.setPointerCapture(e.pointerId);
+            } catch (_) {
+              // Fallback if pointer capture is unsupported
+            }
+          });
+
+          this.overlayItemEl.addEventListener('pointermove', (e) => {
+            if (!this.isDragging || e.pointerId !== this.activePointerId) return;
+            e.preventDefault();
+
+            const dx = e.clientX - this.dragStartClientX;
+            const dy = e.clientY - this.dragStartClientY;
+
+            // Keep overlay within reasonable viewport bounds so it cannot be lost off-screen
+            const vpRect = this.viewportEl.getBoundingClientRect();
+            const limitX = vpRect.width * 0.48;
+            const limitY = vpRect.height * 0.48;
+
+            this.offsetX = Math.max(-limitX, Math.min(limitX, this.dragStartOffsetX + dx));
+            this.offsetY = Math.max(-limitY, Math.min(limitY, this.dragStartOffsetY + dy));
+
+            this.applyStyles();
+          });
+
+          const endDrag = (e) => {
+            if (!this.isDragging || e.pointerId !== this.activePointerId) return;
+            this.isDragging = false;
+            this.overlayItemEl.classList.remove('is-dragging');
+            try {
+              this.overlayItemEl.releasePointerCapture(e.pointerId);
+            } catch (_) {}
+            this.activePointerId = null;
+          };
+
+          this.overlayItemEl.addEventListener('pointerup', endDrag);
+          this.overlayItemEl.addEventListener('pointercancel', endDrag);
+        }
+
+        bindResizeObserver() {
+          if (typeof ResizeObserver === 'function') {
+            const ro = new ResizeObserver(() => {
+              if (!this.hasImage) return;
+              const prevW = this.baseDisplayWidth;
+              this.computeBaseDimensions();
+              if (prevW > 0 && this.baseDisplayWidth > 0) {
+                const ratio = this.baseDisplayWidth / prevW;
+                this.offsetX *= ratio;
+                this.offsetY *= ratio;
+                this.applyStyles();
+              }
+            });
+            ro.observe(this.viewportEl);
+          }
+        }
+      }
+
+      /**
+       * Module: CaptureController (Equivalent to js/capture.js)
+       * Composites the live video frame (handling object-fit: cover cropping & front-camera mirroring)
+       * and the transparent PNG overlay (respecting position, dimensions, opacity, and visibility)
+       * onto an offscreen Canvas 2D matching native camera resolution, and exports a PNG Blob.
+       */
+      class CaptureController {
+        constructor(cameraController, overlayController, viewportEl, flashEl) {
+          this.camera = cameraController;
+          this.overlay = overlayController;
+          this.viewportEl = viewportEl;
+          this.flashEl = flashEl;
+          this.lastBlobUrl = null;
+        }
+
+        triggerShutterFlash() {
+          this.flashEl.classList.remove('is-flashing');
+          // Force reflow to restart CSS keyframe animation
+          void this.flashEl.offsetWidth;
+          this.flashEl.classList.add('is-flashing');
+        }
+
+        /**
+         * Captures the current composition and resolves with { blobUrl, width, height }.
+         */
+        captureComposition() {
+          return new Promise((resolve, reject) => {
+            const video = this.camera.videoEl;
+            if (!this.camera.isRunning || !video.videoWidth || !video.videoHeight) {
+              reject(new Error('Camera must be active before capturing.'));
+              return;
+            }
+
+            this.triggerShutterFlash();
+
+            const vpRect = this.viewportEl.getBoundingClientRect();
+            const vpW = vpRect.width;
+            const vpH = vpRect.height;
+
+            const vidW = video.videoWidth;
+            const vidH = video.videoHeight;
+
+            // Calculate exact visible crop rectangle of <video> under CSS `object-fit: cover`
+            // so the exported PNG matches what the user sees on screen pixel-for-pixel.
+            const vpAspect = vpW / vpH;
+            const vidAspect = vidW / vidH;
+
+            let srcX = 0;
+            let srcY = 0;
+            let srcW = vidW;
+            let srcH = vidH;
+
+            if (vidAspect > vpAspect) {
+              // Video is wider than viewport: left and right sides are cropped in preview
+              srcW = vidH * vpAspect;
+              srcX = (vidW - srcW) / 2;
+            } else if (vidAspect < vpAspect) {
+              // Video is taller than viewport: top and bottom are cropped in preview
+              srcH = vidW / vpAspect;
+              srcY = (vidH - srcH) / 2;
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(srcW);
+            canvas.height = Math.round(srcH);
+            const ctx = canvas.getContext('2d');
+
+            // 1. Draw Live Camera Frame (with horizontal mirror if front camera is active)
+            ctx.save();
+            if (this.camera.isMirrored()) {
+              ctx.translate(canvas.width, 0);
+              ctx.scale(-1, 1);
+            }
+            ctx.drawImage(
+              video,
+              srcX,
+              srcY,
+              srcW,
+              srcH,
+              0,
+              0,
+              canvas.width,
+              canvas.height
+            );
+            ctx.restore();
+
+            // 2. Composite Transparent PNG Overlay (if loaded & visible)
+            if (this.overlay.hasImage && this.overlay.isVisible && this.overlay.opacity > 0) {
+              const scaleFactorX = canvas.width / vpW;
+              const scaleFactorY = canvas.height / vpH;
+
+              const renderedW = this.overlay.baseDisplayWidth * this.overlay.scale * scaleFactorX;
+              const renderedH = this.overlay.baseDisplayHeight * this.overlay.scale * scaleFactorY;
+
+              const centerX = canvas.width / 2 + this.overlay.offsetX * scaleFactorX;
+              const centerY = canvas.height / 2 + this.overlay.offsetY * scaleFactorY;
+
+              const drawX = centerX - renderedW / 2;
+              const drawY = centerY - renderedH / 2;
+
+              ctx.save();
+              ctx.globalAlpha = this.overlay.opacity;
+              ctx.imageSmoothingEnabled = true;
+              ctx.imageSmoothingQuality = 'high';
+              ctx.drawImage(
+                this.overlay.overlayImgEl,
+                drawX,
+                drawY,
+                renderedW,
+                renderedH
+              );
+              ctx.restore();
+            }
+
+            // 3. Export Canvas to lossless PNG Blob
+            canvas.toBlob((blob) => {
+              if (!blob) {
+                reject(new Error('Failed to encode captured image as PNG.'));
+                return;
+              }
+              if (this.lastBlobUrl) {
+                URL.revokeObjectURL(this.lastBlobUrl);
+              }
+              this.lastBlobUrl = URL.createObjectURL(blob);
+              resolve({
+                blobUrl: this.lastBlobUrl,
+                width: canvas.width,
+                height: canvas.height
+              });
+            }, 'image/png');
+          });
+        }
+
+        downloadLastCapture() {
+          if (!this.lastBlobUrl) return;
+          const now = new Date();
+          const pad = (n) => String(n).padStart(2, '0');
+          const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+
+          const link = document.createElement('a');
+          link.href = this.lastBlobUrl;
+          link.download = `overlay-camera-${stamp}.png`;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+        }
+      }
+
+      /**
+       * Module: AppController (Equivalent to js/app.js)
+       * Coordinates UI events, state synchronization, and modal interactions.
+       */
+      class AppController {
+        constructor() {
+          this.dom = {
+            toastContainer: document.getElementById('toastContainer'),
+            cameraStatusBadge: document.getElementById('cameraStatusBadge'),
+            cameraStatusText: document.getElementById('cameraStatusText'),
+            cameraViewport: document.getElementById('cameraViewport'),
+            cameraVideo: document.getElementById('cameraVideo'),
+            viewportEmptyState: document.getElementById('viewportEmptyState'),
+            emptyStateTitle: document.getElementById('emptyStateTitle'),
+            emptyStateDesc: document.getElementById('emptyStateDesc'),
+            overlayItem: document.getElementById('overlayItem'),
+            overlayImage: document.getElementById('overlayImage'),
+            shutterFlash: document.getElementById('shutterFlash'),
+
+            btnStartCamera: document.getElementById('btnStartCamera'),
+            btnStopCamera: document.getElementById('btnStopCamera'),
+            btnSwitchCamera: document.getElementById('btnSwitchCamera'),
+            btnCapture: document.getElementById('btnCapture'),
+
+            pngFileInput: document.getElementById('pngFileInput'),
+            btnUploadPng: document.getElementById('btnUploadPng'),
+            uploadBtnText: document.getElementById('uploadBtnText'),
+            btnSamplePng: document.getElementById('btnSamplePng'),
+            fileMetaBar: document.getElementById('fileMetaBar'),
+            fileNameDisplay: document.getElementById('fileNameDisplay'),
+            fileDimsDisplay: document.getElementById('fileDimsDisplay'),
+
+            btnModeFixed: document.getElementById('btnModeFixed'),
+            btnModeEditable: document.getElementById('btnModeEditable'),
+            modeHintText: document.getElementById('modeHintText'),
+
+            sizeSlider: document.getElementById('sizeSlider'),
+            sizeValue: document.getElementById('sizeValue'),
+            opacitySlider: document.getElementById('opacitySlider'),
+            opacityValue: document.getElementById('opacityValue'),
+            btnToggleVisibility: document.getElementById('btnToggleVisibility'),
+            visibilityLabel: document.getElementById('visibilityLabel'),
+            btnResetOverlay: document.getElementById('btnResetOverlay'),
+
+            captureModal: document.getElementById('captureModal'),
+            captureResolution: document.getElementById('captureResolution'),
+            capturedPreviewImg: document.getElementById('capturedPreviewImg'),
+            btnCloseModal: document.getElementById('btnCloseModal'),
+            btnDownloadCapture: document.getElementById('btnDownloadCapture')
+          };
+
+          this.notifier = new ToastNotifier(this.dom.toastContainer);
+
+          this.camera = new CameraController(
+            this.dom.cameraVideo,
+            (state) => this.handleCameraStateChange(state),
+            this.notifier
+          );
+
+          this.overlay = new OverlayController(
+            {
+              viewportEl: this.dom.cameraViewport,
+              overlayItemEl: this.dom.overlayItem,
+              overlayImgEl: this.dom.overlayImage
+            },
+            (state) => this.handleOverlayStateChange(state),
+            this.notifier
+          );
+
+          this.capture = new CaptureController(
+            this.camera,
+            this.overlay,
+            this.dom.cameraViewport,
+            this.dom.shutterFlash
+          );
+
+          this.bindEvents();
+        }
+
+        handleCameraStateChange({ status, label, isRunning }) {
+          this.dom.cameraStatusBadge.dataset.status = status;
+          this.dom.cameraStatusText.textContent = label;
+
+          this.dom.btnStartCamera.disabled = isRunning || status === 'requesting';
+          this.dom.btnStopCamera.disabled = !isRunning;
+          this.dom.btnSwitchCamera.disabled = !isRunning;
+          this.dom.btnCapture.disabled = !isRunning;
+
+          if (isRunning) {
+            this.dom.viewportEmptyState.classList.add('is-hidden');
+          } else {
+            this.dom.viewportEmptyState.classList.remove('is-hidden');
+            this.updateEmptyStateAppearance();
+          }
+        }
+
+        handleOverlayStateChange(state) {
+          if (state.hasImage) {
+            this.dom.uploadBtnText.textContent = 'Replace PNG';
+            this.dom.fileMetaBar.style.display = 'flex';
+            this.dom.fileNameDisplay.textContent = state.fileName;
+            this.dom.fileDimsDisplay.textContent = `${state.naturalWidth} × ${state.naturalHeight}`;
+
+            this.dom.sizeSlider.disabled = false;
+            this.dom.opacitySlider.disabled = false;
+            this.dom.btnToggleVisibility.disabled = false;
+            this.dom.btnResetOverlay.disabled = false;
+
+            this.updateEmptyStateAppearance();
+          }
+
+          if (typeof state.isVisible === 'boolean') {
+            this.dom.visibilityLabel.textContent = state.isVisible ? 'Hide Overlay' : 'Show Overlay';
+          }
+
+          if (state.mode) {
+            const isEditable = state.mode === 'editable';
+            this.dom.btnModeFixed.classList.toggle('is-active', !isEditable);
+            this.dom.btnModeFixed.setAttribute('aria-pressed', String(!isEditable));
+            this.dom.btnModeEditable.classList.toggle('is-active', isEditable);
+            this.dom.btnModeEditable.setAttribute('aria-pressed', String(isEditable));
+
+            this.dom.modeHintText.textContent = isEditable
+              ? 'Editable Mode: Drag the PNG directly on the viewport to reposition.'
+              : 'Fixed Mode: Overlay position is locked. Dragging is disabled.';
+          }
+
+          if (typeof state.scale === 'number') {
+            const pct = Math.round(state.scale * 100);
+            this.dom.sizeSlider.value = String(pct);
+            this.dom.sizeValue.textContent = `${pct}%`;
+          }
+
+          if (typeof state.opacity === 'number') {
+            const pct = Math.round(state.opacity * 100);
+            this.dom.opacitySlider.value = String(pct);
+            this.dom.opacityValue.textContent = `${pct}%`;
+          }
+        }
+
+        updateEmptyStateAppearance() {
+          if (this.overlay.hasImage) {
+            this.dom.viewportEmptyState.classList.add('has-overlay-preview');
+            this.dom.emptyStateTitle.textContent = 'Overlay Loaded';
+            this.dom.emptyStateDesc.textContent = 'Click "Start Camera" to place this PNG over your live feed.';
+          } else {
+            this.dom.viewportEmptyState.classList.remove('has-overlay-preview');
+            this.dom.emptyStateTitle.textContent = 'Camera Preview Ready';
+            this.dom.emptyStateDesc.textContent = 'Start your camera for a live preview, or upload a transparent PNG first to position it on the studio grid.';
+          }
+        }
+
+        openCaptureModal({ blobUrl, width, height }) {
+          this.dom.capturedPreviewImg.src = blobUrl;
+          this.dom.captureResolution.textContent = `${width} × ${height} PNG`;
+          this.dom.captureModal.classList.add('is-open');
+        }
+
+        closeCaptureModal() {
+          this.dom.captureModal.classList.remove('is-open');
+        }
+
+        bindEvents() {
+          // Camera controls
+          this.dom.btnStartCamera.addEventListener('click', () => {
+            this.camera.start();
+          });
+
+          this.dom.btnStopCamera.addEventListener('click', () => {
+            this.camera.stop();
+          });
+
+          this.dom.btnSwitchCamera.addEventListener('click', () => {
+            this.camera.switchCamera();
+          });
+
+          // PNG Upload & Sample PNG
+          this.dom.btnUploadPng.addEventListener('click', () => {
+            this.dom.pngFileInput.value = '';
+            this.dom.pngFileInput.click();
+          });
+
+          this.dom.pngFileInput.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (file) {
+              this.overlay.loadFromFile(file);
+            }
+          });
+
+          this.dom.btnSamplePng.addEventListener('click', () => {
+            this.overlay.loadSamplePng();
+          });
+
+          // Interaction Mode Switch (Fixed vs Editable)
+          this.dom.btnModeFixed.addEventListener('click', () => {
+            this.overlay.setMode('fixed');
+          });
+
+          this.dom.btnModeEditable.addEventListener('click', () => {
+            this.overlay.setMode('editable');
+          });
+
+          // Size & Opacity Sliders
+          this.dom.sizeSlider.addEventListener('input', (e) => {
+            const val = Number(e.target.value);
+            this.dom.sizeValue.textContent = `${val}%`;
+            this.overlay.setScale(val);
+          });
+
+          this.dom.opacitySlider.addEventListener('input', (e) => {
+            const val = Number(e.target.value);
+            this.dom.opacityValue.textContent = `${val}%`;
+            this.overlay.setOpacity(val);
+          });
+
+          // Show/Hide & Reset
+          this.dom.btnToggleVisibility.addEventListener('click', () => {
+            this.overlay.toggleVisibility();
+          });
+
+          this.dom.btnResetOverlay.addEventListener('click', () => {
+            this.overlay.reset();
+            this.notifier.show('Overlay position, size, and opacity reset.', 'info', 2000);
+          });
+
+          // Photo Capture & Download Modal
+          this.dom.btnCapture.addEventListener('click', async () => {
+            try {
+              const result = await this.capture.captureComposition();
+              this.openCaptureModal(result);
+            } catch (err) {
+              this.notifier.show(err.message || 'Unable to capture photo.', 'error');
+            }
+          });
+
+          this.dom.btnCloseModal.addEventListener('click', () => {
+            this.closeCaptureModal();
+          });
+
+          this.dom.captureModal.addEventListener('click', (e) => {
+            if (e.target === this.dom.captureModal) {
+              this.closeCaptureModal();
+            }
+          });
+
+          this.dom.btnDownloadCapture.addEventListener('click', () => {
+            this.capture.downloadLastCapture();
+            this.notifier.show('PNG composition downloaded.', 'success', 2500);
+          });
+
+          // Keyboard Escape to close capture modal
+          document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && this.dom.captureModal.classList.contains('is-open')) {
+              this.closeCaptureModal();
+            }
+          });
+
+          // Clean up camera tracks and ObjectURLs on page unload
+          window.addEventListener('beforeunload', () => {
+            this.camera.stopTracksOnly();
+            this.overlay.revokeCurrentUrl();
+          });
+        }
+      }
+
+      // Initialize Application on DOM Ready
+      window.addEventListener('DOMContentLoaded', () => {
+        new AppController();
+      });
+    })();
+  </script>
+</body>
+</html>
